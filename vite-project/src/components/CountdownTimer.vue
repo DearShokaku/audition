@@ -99,7 +99,7 @@ const customSeconds = ref(0);
 
 let timerInterval = null;
 let targetEndTime = null;
-let pausedRemainingTime = null;
+let pausedRemainingMs = null;
 
 const formattedTime = computed(() => {
   const mins = Math.floor(remainingTime.value / 60);
@@ -178,7 +178,7 @@ function pauseTimer() {
   isPaused.value = true;
   clearInterval(timerInterval);
   
-  pausedRemainingTime = remainingTime.value;
+  pausedRemainingMs = targetEndTime - Date.now();
   targetEndTime = null;
   
   emit('timer-paused');
@@ -188,9 +188,9 @@ function resumeTimer() {
   isPaused.value = false;
   isRunning.value = true;
   
-  remainingTime.value = pausedRemainingTime;
-  targetEndTime = Date.now() + pausedRemainingTime * 1000;
-  pausedRemainingTime = null;
+  targetEndTime = Date.now() + pausedRemainingMs;
+  remainingTime.value = Math.ceil(pausedRemainingMs / 1000);
+  pausedRemainingMs = null;
   
   emit('timer-resumed');
   
@@ -202,7 +202,7 @@ function stopTimer() {
   isRunning.value = false;
   clearInterval(timerInterval);
   targetEndTime = null;
-  pausedRemainingTime = null;
+  pausedRemainingMs = null;
 }
 
 function resetTimer() {

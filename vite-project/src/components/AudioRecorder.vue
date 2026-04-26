@@ -118,6 +118,8 @@ let playbackStartTime = 0;
 let playbackOffset = 0;
 let mediaStream = null;
 let mediaStreamSource = null;
+let isUnmounted = false;
+let pendingDecode = null;
 
 const isRecording = ref(false);
 const isPaused = ref(false);
@@ -217,12 +219,32 @@ async function startRecording() {
     };
 
     mediaRecorder.onstop = async () => {
+      if (isUnmounted) {
+        try {
+          if (audioContext && audioContext.state !== 'closed') {
+            await audioContext.close();
+          }
+        } catch (e) {
+          // 忽略关闭时的错误
+        }
+        return;
+      }
+
       audioBlob = new Blob(audioChunks, { type: 'audio/webm' });
       hasRecording.value = true;
       
-      const arrayBuffer = await audioBlob.arrayBuffer();
-      audioBuffer = await audioContext.decodeAudioData(arrayBuffer);
-      audioDuration.value = audioBuffer.duration;
+      try {
+        const arrayBuffer = await audioBlob.arrayBuffer();
+        pendingDecode = audioContext.decodeAudioData(arrayBuffer);
+        audioBuffer = await pendingDecode;
+        audioDuration.value = audioBuffer.duration;
+      } catch (e) {
+        if (!isUnmounted) {
+          console.error('解码音频失败:', e);
+        }
+      } finally {
+        pendingDecode = null;
+      }
     };
 
     mediaRecorder.start();
@@ -540,13 +562,22 @@ watch(() => visualizerCanvas.value, (canvas) => {
 });
 
 onUnmounted(() => {
-  stopRecording();
+  isUnmounted = true;
+
   stopPlaying();
   stopVisualizer();
   stopRecordingTimer();
   stopPlaybackTimer();
-  if (audioContext) {
-    audioContext.close();
+  stopMediaStream();
+
+  if (mediaRecorder && mediaRecorder.state !== 'inactive') {
+    mediaRecorder.stop();
+    isRecording.value = false;
+    isPaused.value = false;
+  } else {
+    if (audioContext && audioContext.state !== 'closed') {
+      audioContext.close().catch(() => {});
+    }
   }
 });
 
