@@ -116,6 +116,8 @@ let recordingStartTime = 0;
 let recordingElapsedTime = 0;
 let playbackStartTime = 0;
 let playbackOffset = 0;
+let mediaStream = null;
+let mediaStreamSource = null;
 
 const isRecording = ref(false);
 const isPaused = ref(false);
@@ -173,6 +175,20 @@ function initAudioContext() {
   }
 }
 
+function stopMediaStream() {
+  if (mediaStream) {
+    mediaStream.getTracks().forEach(track => {
+      track.stop();
+      mediaStream.removeTrack(track);
+    });
+    mediaStream = null;
+  }
+  if (mediaStreamSource) {
+    mediaStreamSource.disconnect();
+    mediaStreamSource = null;
+  }
+}
+
 async function startRecording() {
   try {
     initAudioContext();
@@ -180,7 +196,9 @@ async function startRecording() {
     recordingElapsedTime = 0;
     recordingTime.value = 0;
 
-    const stream = await navigator.mediaDevices.getUserMedia({
+    stopMediaStream();
+
+    mediaStream = await navigator.mediaDevices.getUserMedia({
       audio: {
         echoCancellation: true,
         noiseSuppression: true,
@@ -188,7 +206,7 @@ async function startRecording() {
       }
     });
 
-    mediaRecorder = new MediaRecorder(stream, {
+    mediaRecorder = new MediaRecorder(mediaStream, {
       mimeType: 'audio/webm;codecs=opus'
     });
 
@@ -205,15 +223,13 @@ async function startRecording() {
       const arrayBuffer = await audioBlob.arrayBuffer();
       audioBuffer = await audioContext.decodeAudioData(arrayBuffer);
       audioDuration.value = audioBuffer.duration;
-
-      stream.getTracks().forEach(track => track.stop());
     };
 
     mediaRecorder.start();
     isRecording.value = true;
     isPaused.value = false;
     recordingStartTime = Date.now();
-    startVisualizer(stream);
+    startVisualizer(mediaStream);
     startRecordingTimer();
   } catch (error) {
     console.error('无法开始录音:', error);
@@ -247,6 +263,7 @@ function stopRecording() {
     stopVisualizer();
     stopRecordingTimer();
   }
+  stopMediaStream();
 }
 
 let recordingTimerInterval = null;
@@ -336,8 +353,12 @@ function startVisualizer(stream) {
     analyser.fftSize = 256;
   }
 
-  const source = audioContext.createMediaStreamSource(stream);
-  source.connect(analyser);
+  if (mediaStreamSource) {
+    mediaStreamSource.disconnect();
+  }
+
+  mediaStreamSource = audioContext.createMediaStreamSource(stream);
+  mediaStreamSource.connect(analyser);
 
   const bufferLength = analyser.frequencyBinCount;
   const dataArray = new Uint8Array(bufferLength);

@@ -98,6 +98,8 @@ const customMinutes = ref(5);
 const customSeconds = ref(0);
 
 let timerInterval = null;
+let targetEndTime = null;
+let pausedRemainingTime = null;
 
 const formattedTime = computed(() => {
   const mins = Math.floor(remainingTime.value / 60);
@@ -141,48 +143,66 @@ function setPresetTime(seconds) {
   customSeconds.value = seconds % 60;
 }
 
+function updateRemainingTime() {
+  if (!targetEndTime) return;
+  
+  const now = Date.now();
+  const diff = targetEndTime - now;
+  
+  if (diff <= 0) {
+    remainingTime.value = 0;
+    stopTimer();
+    isFinished.value = true;
+    emit('timer-finished');
+  } else {
+    remainingTime.value = Math.ceil(diff / 1000);
+  }
+}
+
 function startTimer() {
   if (remainingTime.value <= 0) return;
   isRunning.value = true;
   isPaused.value = false;
   isFinished.value = false;
+  
+  targetEndTime = Date.now() + remainingTime.value * 1000;
+  
   emit('timer-started');
   
-  timerInterval = setInterval(() => {
-    remainingTime.value--;
-    if (remainingTime.value <= 0) {
-      stopTimer();
-      isFinished.value = true;
-      emit('timer-finished');
-    }
-  }, 1000);
+  updateRemainingTime();
+  timerInterval = setInterval(updateRemainingTime, 100);
 }
 
 function pauseTimer() {
   isRunning.value = false;
   isPaused.value = true;
   clearInterval(timerInterval);
+  
+  pausedRemainingTime = remainingTime.value;
+  targetEndTime = null;
+  
   emit('timer-paused');
 }
 
 function resumeTimer() {
   isPaused.value = false;
   isRunning.value = true;
+  
+  remainingTime.value = pausedRemainingTime;
+  targetEndTime = Date.now() + pausedRemainingTime * 1000;
+  pausedRemainingTime = null;
+  
   emit('timer-resumed');
   
-  timerInterval = setInterval(() => {
-    remainingTime.value--;
-    if (remainingTime.value <= 0) {
-      stopTimer();
-      isFinished.value = true;
-      emit('timer-finished');
-    }
-  }, 1000);
+  updateRemainingTime();
+  timerInterval = setInterval(updateRemainingTime, 100);
 }
 
 function stopTimer() {
   isRunning.value = false;
   clearInterval(timerInterval);
+  targetEndTime = null;
+  pausedRemainingTime = null;
 }
 
 function resetTimer() {
